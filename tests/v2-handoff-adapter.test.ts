@@ -49,7 +49,8 @@ test("an empty request window excludes durable deliveries, while history reads i
     assert.equal(fromV2SessionMessages(history, "session").length, 1)
 })
 
-test("ACP notifications are excluded without excluding deliveries from other sources", () => {
+test("ACP notices are excluded without excluding peer or shell deliveries", () => {
+    const shellMetadata = { source: "shell", state: "completed", exit: 1 }
     const history = [
         {
             id: "new-notice",
@@ -78,9 +79,36 @@ test("ACP notifications are excluded without excluding deliveries from other sou
             description: "ACP",
         },
         { id: "legacy", type: "synthetic", text: "LEGACY_RESULT" },
+        {
+            id: "shell",
+            type: "synthetic",
+            text: "Exit code: 1",
+            metadata: shellMetadata,
+        },
     ]
     assert.deepEqual(
         fromV2SessionMessages(history, "session").map((message) => message.info.id),
+        ["peer", "legacy", "shell"],
+    )
+    const request = history.map((row) => ({
+        id: row.id,
+        role: "user",
+        content: [{ type: "text", text: row.text }],
+    }))
+    const messages = fromV2SessionMessages(history, "session", request)
+    assert.deepEqual(
+        messages.map((message) => message.info.id),
+        ["peer", "legacy", "shell"],
+    )
+    assert.deepEqual(toV2RequestMessages(messages).at(-1), {
+        id: "shell",
+        role: "user",
+        content: [{ type: "text", text: "Exit code: 1" }],
+        metadata: shellMetadata,
+    })
+    const withoutShell = request.filter((message) => message.id !== "shell")
+    assert.deepEqual(
+        fromV2SessionMessages(history, "session", withoutShell).map((message) => message.info.id),
         ["peer", "legacy"],
     )
 })

@@ -146,8 +146,8 @@ type V2RequestInput = {
     metadata?: Record<string, unknown>
 }
 
-/** ACP notifications are UI output, not fresh model input. */
-function isAcpNotification(message: V2Message): boolean {
+/** ACP's display notices are not host deliveries. */
+function isDisplayNotification(message: V2Message): boolean {
     return (
         message.metadata?.source === "opencode-acp" ||
         (message.metadata?.source === undefined &&
@@ -182,7 +182,7 @@ export function fromV2SessionMessages(
         if (!hostInput && message.type !== "user" && message.type !== "assistant") continue
         if (typeof message.id !== "string") continue
         const requestInput = requestInputs.get(message.id)
-        if (hostInput && (isAcpNotification(message) || (requestMessages && !requestInput)))
+        if (hostInput && (isDisplayNotification(message) || (requestMessages && !requestInput)))
             continue
 
         const role = hostInput ? "user" : message.type
