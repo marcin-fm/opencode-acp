@@ -18,22 +18,24 @@ import type {
 } from "./types"
 import type { Logger } from "../logger"
 import { serializePruneMessagesState } from "./utils"
+import { fitsInline, NativeSessionStore, pageManifest } from "./native-pages"
+import { readForkBackup, writeForkBackup, type RecoverySnapshot } from "./recovery-backup"
 import { randomUUID } from "node:crypto"
-import { isDeepStrictEqual } from "node:util"
 
 export interface NativeStateStorage {
     get(key: string): Promise<unknown>
     set(key: string, value: unknown): Promise<void>
+    remove?(key: string): Promise<void>
     scan?(options: { prefix: string; after?: string; limit?: number }): Promise<{
         entries: ReadonlyArray<{ key: string; value: unknown }>
         next?: string
     }>
 }
 
-let nativeStateStorage: NativeStateStorage | undefined
+let nativeStateStorage: NativeSessionStore | undefined
 
 export function configureNativeStateStorage(storage: NativeStateStorage | undefined): void {
-    nativeStateStorage = storage
+    nativeStateStorage = storage && new NativeSessionStore(storage)
 }
 
 function nativeStateKey(sessionId: string): string {
@@ -144,7 +146,7 @@ async function writePersistedSessionState(
     storageDir?: string,
 ): Promise<void> {
     if (storageDir === undefined && nativeStateStorage) {
-        await nativeStateStorage.set(nativeStateKey(sessionId), state)
+        await nativeStateStorage.write(nativeStateKey(sessionId), state)
         logger.info("Saved session state to OpenCode storage", {
             sessionId,
             totalTokensSaved: state.stats.totalPruneTokens,
@@ -361,20 +363,20 @@ export async function withSessionRecovery<T>(
 }
 
 /** Read without normalization: recovery must distinguish missing from valid empty state. */
-export async function readRecoveryState(sessionId: string, storageDir?: string): Promise<string> {
+export async function readRecoveryState(
+    sessionId: string,
+    storageDir?: string,
+): Promise<RecoverySnapshot> {
     if (storageDir === undefined && nativeStateStorage) {
-        const value = await nativeStateStorage.get(nativeStateKey(sessionId))
+        const value = await nativeStateStorage.read(nativeStateKey(sessionId))
         if (value === undefined || value === null) throw new Error("No persisted session state.")
-        return JSON.stringify(value)
+        return fitsInline(value) ? JSON.stringify(value) : (value as PersistedSessionState)
     }
     return fs.readFile(getSessionFilePath(sessionId, storageDir), "utf8")
 }
 
-interface ForkRecoveryBackup {
-    sessionId: string
-    storageDir?: string
-    before: string
-    after: PersistedSessionState
+export function recoveryValue(snapshot: RecoverySnapshot): PersistedSessionState {
+    return typeof snapshot === "string" ? JSON.parse(snapshot) : snapshot
 }
 
 function recoveryBackupPath(id: string, storageDir?: string): string {
@@ -385,7 +387,7 @@ function recoveryBackupPath(id: string, storageDir?: string): string {
 export async function backupForkRecovery(
     sessionId: string,
     storageDir: string | undefined,
-    before: string,
+    before: RecoverySnapshot,
     after: PersistedSessionState,
 ): Promise<{ id: string; path: string }> {
     const id = randomUUID()
@@ -394,18 +396,42 @@ export async function backupForkRecovery(
         recursive: true,
         mode: 0o700,
     })
-    const backup: ForkRecoveryBackup = { sessionId, storageDir, before, after }
-    await fs.writeFile(path, JSON.stringify(backup, null, 2), { flag: "wx", mode: 0o600 })
+    await writeForkBackup(path, { sessionId, storageDir, before, after })
     return { id, path }
 }
 
-/** Compare persisted content while allowing ordinary saves to refresh the timestamp. */
-export function sameRecoveryState(left: string, right: string): boolean {
-    const a = JSON.parse(left)
-    const b = JSON.parse(right)
-    delete a.lastUpdated
-    delete b.lastUpdated
-    return isDeepStrictEqual(a, b)
+// Snapshot objects can still contain optional undefined fields discarded by JSON storage.
+// Compare in place so a large graph does not require another full-sized string or clone.
+function equalJson(a: unknown, b: unknown): boolean {
+    if (a === b) return true
+    if (!a || !b || typeof a !== "object" || typeof b !== "object") return false
+    if (Array.isArray(a)) {
+        return (
+            Array.isArray(b) &&
+            a.length === b.length &&
+            a.every((item, i) => equalJson(item ?? null, b[i] ?? null))
+        )
+    }
+    if (Array.isArray(b)) return false
+    const left = a as Record<string, unknown>
+    const right = b as Record<string, unknown>
+    return (
+        Object.keys(left).every((key) =>
+            equalJson(left[key], Object.hasOwn(right, key) ? right[key] : undefined),
+        ) && Object.keys(right).every((key) => right[key] === undefined || Object.hasOwn(left, key))
+    )
+}
+
+export function sameRecoveryState(
+    left: RecoverySnapshot,
+    right: RecoverySnapshot,
+    exact = false,
+): boolean {
+    if (exact && typeof left === "string" && typeof right === "string") return left === right
+    const a = recoveryValue(left)
+    const b = recoveryValue(right)
+    if (exact) return equalJson(a, b)
+    return equalJson({ ...a, lastUpdated: undefined }, { ...b, lastUpdated: undefined })
 }
 
 // Recovery uses an atomic file replacement, or the host's single-key set.
@@ -413,19 +439,23 @@ export function sameRecoveryState(left: string, right: string): boolean {
 export async function writeRecoveryState(
     sessionId: string,
     storageDir: string | undefined,
-    content: string,
+    content: RecoverySnapshot,
 ): Promise<void> {
     if (!recoveringSessions.has(saveQueueKey(sessionId, storageDir))) {
         throw new Error("Recovery write requires the session maintenance guard.")
     }
     if (storageDir === undefined && nativeStateStorage) {
-        await nativeStateStorage.set(nativeStateKey(sessionId), JSON.parse(content))
+        await nativeStateStorage.write(nativeStateKey(sessionId), recoveryValue(content))
         return
     }
     const path = getSessionFilePath(sessionId, storageDir)
     const temporary = `${path}.${randomUUID()}.tmp`
     try {
-        await fs.writeFile(temporary, content, { flag: "wx", mode: 0o600 })
+        await fs.writeFile(
+            temporary,
+            typeof content === "string" ? content : JSON.stringify(content, null, 2),
+            { flag: "wx", mode: 0o600 },
+        )
         await fs.rename(temporary, path)
     } finally {
         await fs.rm(temporary, { force: true })
@@ -439,19 +469,17 @@ export async function rollbackForkRecovery(
     unchanged: () => boolean = () => true,
     invalidate: () => void = () => {},
 ): Promise<void> {
-    const backup: ForkRecoveryBackup = JSON.parse(
-        await fs.readFile(recoveryBackupPath(id, storageDir), "utf8"),
-    )
+    const backup = await readForkBackup(recoveryBackupPath(id, storageDir))
     if (backup.sessionId !== sessionId || backup.storageDir !== storageDir) {
         throw new Error("Backup belongs to a different session or storage location.")
     }
     const current = await readRecoveryState(sessionId, storageDir)
-    if (!sameRecoveryState(current, JSON.stringify(backup.after))) {
+    if (!sameRecoveryState(current, backup.after)) {
         throw new Error(
             "Session has changed since recovery; rollback refused to preserve newer work.",
         )
     }
-    JSON.parse(backup.before)
+    recoveryValue(backup.before)
     if (!unchanged()) throw new Error("Session changed during rollback; retry while idle.")
     try {
         await writeRecoveryState(sessionId, storageDir, backup.before)
@@ -469,8 +497,8 @@ export async function loadSessionState(
     try {
         let state: PersistedSessionState
         if (storageDir === undefined && nativeStateStorage) {
-            const value = await nativeStateStorage.get(nativeStateKey(sessionId))
-            if (!value || typeof value !== "object") return null
+            const value = await nativeStateStorage.read(nativeStateKey(sessionId))
+            if (value === undefined || value === null) return null
             state = value as PersistedSessionState
         } else {
             const filePath = getSessionFilePath(sessionId, storageDir)
@@ -486,6 +514,9 @@ export async function loadSessionState(
         const hasPruneMessages = state?.prune?.messages && typeof state.prune.messages === "object"
         const hasNudgeFormat = state?.nudges && typeof state.nudges === "object"
         if (!state || !state.prune || !hasPruneMessages || !state.stats || !hasNudgeFormat) {
+            if (storageDir === undefined && nativeStateStorage) {
+                throw new Error("Invalid native ACP session state")
+            }
             logger.warn("Invalid persisted session state, ignoring", {
                 sessionId: sessionId,
             })
@@ -562,6 +593,7 @@ export async function loadSessionState(
             sessionId: sessionId,
             error: error?.message,
         })
+        if (storageDir === undefined && nativeStateStorage) throw error
         return null
     }
 }
@@ -585,11 +617,24 @@ export async function loadAllSessionStats(
     }
 
     try {
-        if (storageDir === undefined && nativeStateStorage?.scan) {
+        if (storageDir === undefined && nativeStateStorage?.storage.scan) {
             let cursor: string | undefined
             do {
-                const page = await nativeStateStorage.scan({ prefix: "sessions/", after: cursor })
+                const page = await nativeStateStorage.storage.scan({
+                    prefix: "sessions/",
+                    after: cursor,
+                })
                 for (const entry of page.entries) {
+                    const manifest = pageManifest(entry.value)
+                    if (manifest) {
+                        if (manifest.totals.tokens) {
+                            result.totalTokens += manifest.totals.tokens
+                            result.totalMessages += manifest.totals.messages
+                            result.totalTools += manifest.totals.tools
+                            result.sessionCount++
+                        }
+                        continue
+                    }
                     const state = entry.value as PersistedSessionState
                     if (state?.stats?.totalPruneTokens && state?.prune) {
                         result.totalTokens += state.stats.totalPruneTokens

@@ -9,6 +9,7 @@ import {
     snapshotSessionState,
     sameRecoveryState,
     readRecoveryState,
+    recoveryValue,
 } from "../state/persistence"
 import { applyForkRecovery, prepareForkRecovery } from "../state/fork-recovery"
 import { fetchSessionMessages } from "../compress/search"
@@ -52,9 +53,7 @@ export async function handleRecoverForkCommand(
                     live &&
                     !sameRecoveryState(
                         persisted,
-                        JSON.stringify(
-                            snapshotSessionState(live, JSON.parse(persisted).sessionName),
-                        ),
+                        snapshotSessionState(live, recoveryValue(persisted).sessionName),
                     )
                 ) {
                     throw new Error(

@@ -81,6 +81,7 @@ const MODEL_LIMIT_RETRY_INTERVAL_MS = 30_000
 // iterates all sessions and only the owner matches (applied > 0).
 export class SessionStateRegistry {
     private readonly states = new Map<string, SessionState>()
+    private readonly initializing = new Map<string, { state: SessionState; ready: Promise<void> }>()
     readonly compressionTiming: CompressionTimingState = {
         startsByCallId: new Map<string, number>(),
         pendingByCallId: new Map<string, PendingCompressionDuration>(),
@@ -160,9 +161,10 @@ export class SessionStateRegistry {
 
     /** Reload persisted state after an explicit maintenance operation. */
     invalidate(sessionId: string): void {
-        const state = this.states.get(sessionId)
+        const state = this.states.get(sessionId) ?? this.initializing.get(sessionId)?.state
         if (state) retireRecoveryState(state)
         this.states.delete(sessionId)
+        this.initializing.delete(sessionId)
     }
 
     all(): SessionState[] {
@@ -173,47 +175,60 @@ export class SessionStateRegistry {
         return this.states.size
     }
 
-    // Idempotent: ensureSessionInitialized returns immediately once
-    // state.sessionId === sessionId (assigned synchronously before any await),
-    // so repeat calls for the same session never re-reset.
     async getOrCreate(
         client: any,
         sessionId: string,
         messages: WithParts[],
         config?: PluginConfig,
     ): Promise<SessionState> {
-        let state = this.states.get(sessionId)
+        const cached = this.states.get(sessionId)
+        const pending = this.initializing.get(sessionId)
         assertSessionNotRecovering(
             sessionId,
-            state?.storageDir ??
+            cached?.storageDir ??
+                pending?.state.storageDir ??
                 (config?.storagePath
                     ? resolveStorageDir(config.storagePath, this.projectDir ?? cwd())
                     : undefined),
         )
-        if (!state) {
-            state = createSessionState()
-            // Assign shared compressionTiming BEFORE ensureSessionInitialized so
-            // its init-time applyPendingCompressionDurations reads the shared map.
-            state.compressionTiming = this.compressionTiming
+        if (cached) return cached
+        if (pending) {
+            await pending.ready
+            return pending.state
+        }
+
+        // A failed read must not expose a fresh, writable session to another hook.
+        const state = createSessionState()
+        state.compressionTiming = this.compressionTiming
+        const ready = ensureSessionInitialized(
+            client,
+            state,
+            sessionId,
+            this.logger,
+            messages,
+            config,
+            this.projectDir,
+        ).then(() => {
+            if (this.initializing.get(sessionId)?.state !== state) {
+                throw new Error("Session state was invalidated during initialization; retry.")
+            }
             this.states.set(sessionId, state)
             this.enforceSoftCap()
-        }
+        })
+        this.initializing.set(sessionId, { state, ready })
         try {
-            await ensureSessionInitialized(
-                client,
-                state,
-                sessionId,
-                this.logger,
-                messages,
-                config,
-                this.projectDir,
-            )
-        } catch (err: any) {
+            await ready
+            return state
+        } catch (error) {
             this.logger.error("Failed to initialize session state", {
-                error: err.message,
+                sessionId,
+                error: error instanceof Error ? error.message : String(error),
             })
+            throw error
+        } finally {
+            if (this.initializing.get(sessionId)?.state === state)
+                this.initializing.delete(sessionId)
         }
-        return state
     }
 
     private enforceSoftCap(): void {
