@@ -9,6 +9,7 @@ import {
     backupForkRecovery,
     loadSessionState,
     readRecoveryState,
+    recoveryValue,
     sameRecoveryState,
     snapshotSessionState,
     withSessionRecovery,
@@ -85,11 +86,11 @@ export async function prepareForkRecovery(
     live?: SessionState,
 ) {
     const before = await readRecoveryState(sessionId, storageDir)
-    const persisted: PersistedSessionState = JSON.parse(before)
+    const persisted = recoveryValue(before)
     assertEmptyForkState(persisted)
     if (live) {
-        const snapshot = JSON.stringify(snapshotSessionState(live, persisted.sessionName))
-        assertEmptyForkState(JSON.parse(snapshot))
+        const snapshot = snapshotSessionState(live, persisted.sessionName)
+        assertEmptyForkState(snapshot)
         if (!sameRecoveryState(before, snapshot)) {
             throw new Error(
                 "Live state differs from persisted state; wait for pending changes to be saved and retry.",
@@ -189,7 +190,14 @@ export async function applyForkRecovery(
 ) {
     return withSessionRecovery(sessionId, storageDir, async () => {
         const check = async () => {
-            if (!unchanged() || (await readRecoveryState(sessionId, storageDir)) !== plan.before) {
+            if (
+                !unchanged() ||
+                !sameRecoveryState(
+                    await readRecoveryState(sessionId, storageDir),
+                    plan.before,
+                    true,
+                )
+            ) {
                 throw new Error(
                     "Session changed during recovery. No recovery applied; preview again while idle.",
                 )
@@ -199,13 +207,10 @@ export async function applyForkRecovery(
         const backup = await backupForkRecovery(sessionId, storageDir, plan.before, plan.after)
         await check()
         try {
-            await writeRecoveryState(sessionId, storageDir, JSON.stringify(plan.after, null, 2))
+            await writeRecoveryState(sessionId, storageDir, plan.after)
             if (
                 !unchanged() ||
-                !sameRecoveryState(
-                    await readRecoveryState(sessionId, storageDir),
-                    JSON.stringify(plan.after),
-                )
+                !sameRecoveryState(await readRecoveryState(sessionId, storageDir), plan.after)
             ) {
                 throw new Error("Session changed while committing recovery.")
             }

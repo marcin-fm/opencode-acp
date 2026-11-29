@@ -97,6 +97,7 @@ export const AcpV2Plugin = Plugin.define({
         configureNativeStateStorage({
             get: (key) => ctx.storage.get(key),
             set: (key, value) => ctx.storage.set(key, value as never),
+            remove: (key) => ctx.storage.remove(key),
             scan: (options) => ctx.storage.scan(options),
         })
         const registry = new SessionStateRegistry(logger, ctx.location.directory)
