@@ -453,6 +453,11 @@ export async function ensureSessionInitialized(
                         )
                     }
                     if (parent && parentMessages.length > 0) {
+                        // The live request may omit deliveries or lower attachments.
+                        // Verify the copied prefix using durable history on both sides.
+                        const forkMessages = relations.fork
+                            ? await fetchV2SessionMessages(client, sessionId)
+                            : messages
                         // Standard subagents skip their first user prompt when
                         // assigning refs. A copied fork needs that prompt to
                         // match the parent state, but only for this transfer.
@@ -460,7 +465,7 @@ export async function ensureSessionInitialized(
                         try {
                             restored = restoreForkCompressionState(
                                 state,
-                                messages,
+                                forkMessages,
                                 parent,
                                 parentMessages,
                                 logger,

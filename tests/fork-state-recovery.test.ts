@@ -95,18 +95,18 @@ async function fixture(t: TestContext, customStorage = false) {
             get: async () => metadata,
             context: async ({ sessionID }: { sessionID: string }) => {
                 requests.push(sessionID)
-                return history
+                return sessionID === "fork" ? forkHistory : history
             },
         },
     }
-    const initialize = async (input = forkHistory) => {
+    const initialize = async (input = forkHistory, requestMessages?: readonly unknown[]) => {
         const state = createSessionState()
         await ensureSessionInitialized(
             client,
             state,
             "fork",
             logger,
-            fromV2SessionMessages(input, "fork"),
+            fromV2SessionMessages(input, "fork", requestMessages),
             config,
             sandbox,
         )
@@ -133,7 +133,7 @@ for (const customStorage of [false, true]) {
         const f = await fixture(t, customStorage)
         const state = await f.initialize()
         assert.equal(state.isSubAgent, false)
-        assert.deepEqual(f.requests, ["source"])
+        assert.deepEqual(f.requests, ["source", "fork"])
         assert.deepEqual(state.prune.messages.blocksById.get(1)?.effectiveMessageIds, ["fork-old"])
         assert.equal(state.prune.messages.blocksById.get(1)?.compressCallId, "fork-call")
         assert.equal(state.messageIds.byRawId.get("fork-prompt"), "m00001")
@@ -226,8 +226,32 @@ test("fork source takes precedence over the independent subagent parent", async 
     })
     const state = await f.initialize()
     assert.equal(state.isSubAgent, true)
-    assert.deepEqual(f.requests, ["source"])
+    assert.deepEqual(f.requests, ["source", "fork"])
     assert.equal(state.prune.messages.blocksById.size, 1)
+})
+
+test("fork restores compression when the live request omits a copied delivery", async (t) => {
+    const f = await fixture(t)
+    f.history.splice(1, 0, { id: "source-host", type: "synthetic", text: "Host delivery" })
+    f.forkHistory.splice(1, 0, { id: "fork-host", type: "synthetic", text: "Host delivery" })
+    assignMessageRefs(f.source, fromV2SessionMessages(f.history, "source"))
+    await saveSessionState(f.source, f.logger)
+
+    const request = [{ id: "fork-prompt", role: "user", content: "Inspect the project." }]
+    const state = await f.initialize(f.forkHistory, request)
+    assert.deepEqual(state.prune.messages.blocksById.get(1)?.effectiveMessageIds, ["fork-old"])
+    assert.equal(state.messageIds.byRawId.get("fork-host"), "m00004")
+
+    const visible = fromV2SessionMessages(f.forkHistory, "fork", request)
+    prune(state, f.logger, f.config, visible)
+    assert.equal(
+        visible.some(({ info }) => info.id === "fork-old"),
+        false,
+    )
+    assert.equal(
+        visible.some(({ info }) => info.id === "fork-host"),
+        false,
+    )
 })
 
 test("parent-only sessions retain their existing subagent and transfer behavior", async (t) => {
@@ -276,16 +300,15 @@ test("fork translates only verified sticky call IDs and persists them across res
     const restarted = await f.initialize()
     assert.deepEqual(restarted.stickyTruncations, state.stickyTruncations)
     assert.equal(restarted.prune.messages.blocksById.size, 1)
-    assert.deepEqual(f.requests, ["source"])
+    assert.deepEqual(f.requests, ["source", "fork"])
 })
 
 test("fork mapping failure inherits neither compression blocks nor frozen outputs", async (t) => {
     const f = await fixture(t)
     f.source.stickyTruncations = { "source-call": "Frozen output" }
     await saveSessionState(f.source, f.logger)
-    const changed = structuredClone(f.forkHistory)
-    changed[1]!.content = [{ type: "text", text: "Different history" }]
-    const state = await f.initialize(changed)
+    f.forkHistory[1]!.content = [{ type: "text", text: "Different history" }]
+    const state = await f.initialize()
     assert.equal(state.prune.messages.blocksById.size, 0)
     assert.deepEqual(state.stickyTruncations, {})
 })
