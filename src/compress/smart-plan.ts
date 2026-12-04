@@ -9,6 +9,7 @@ import {
     filterProtectedToolMessages,
 } from "./protected-content"
 import { resolveRanges } from "./range-utils"
+import { findProtectedLatestReadMessages } from "./latest-read"
 
 export const SMART_PLAN_TTL_MS = 10 * 60 * 1000
 
@@ -106,6 +107,11 @@ function filteredSelection(
         searchContext,
         ctx.config.compress.protectedTools,
         ctx.config.protectedFilePatterns,
+        findProtectedLatestReadMessages(
+            searchContext.rawMessages,
+            ctx.config.protectedLatestReadPatterns,
+            ctx.state,
+        ),
     )
     selection = filterLastUserMessage(selection, searchContext, ctx.state, ctx.config.compress)
     selection = filterProtectedRecentMessages(

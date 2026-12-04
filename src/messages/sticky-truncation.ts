@@ -23,6 +23,7 @@
 import { extractCompletedToolOutput } from "../context-usage"
 import type { PluginConfig } from "../config"
 import { messageContainsProtectedTool } from "../compress/protected-content"
+import { findProtectedLatestReadMessages } from "../compress/latest-read"
 import type { Logger } from "../logger"
 import type { SessionState, WithParts } from "../state"
 
@@ -72,6 +73,11 @@ export function applyStickyTruncations(
     const frozen = state.stickyTruncations
     if (Object.keys(frozen).length === 0) return
 
+    const latestReads = findProtectedLatestReadMessages(
+        messages,
+        config.protectedLatestReadPatterns,
+        state,
+    )
     let replayed = 0
     const seen = new Set<string>()
     for (const message of messages) {
@@ -79,6 +85,7 @@ export function applyStickyTruncations(
             message,
             config.compress?.protectedTools ?? [],
             config.protectedFilePatterns ?? [],
+            latestReads,
         )
         for (const part of collectToolParts([message])) {
             const callID = typeof part.callID === "string" ? part.callID : undefined

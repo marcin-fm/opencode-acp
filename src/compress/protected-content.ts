@@ -164,7 +164,9 @@ export function messageContainsProtectedTool(
     message: WithParts,
     protectedTools: string[],
     protectedFilePatterns: string[] = [],
+    protectedMessageIds?: ReadonlySet<string>,
 ): boolean {
+    if (protectedMessageIds?.has(message.info.id)) return true
     const parts = Array.isArray(message.parts) ? message.parts : []
     for (const part of parts) {
         if (part.type !== "tool" || !part.callID) continue
@@ -188,6 +190,7 @@ export function filterProtectedToolMessages(
     searchContext: SearchContext,
     protectedTools: string[],
     protectedFilePatterns: string[] = [],
+    protectedMessageIds?: ReadonlySet<string>,
 ): SelectionResolution {
     const removedMessageIds = new Set<string>()
     const removedToolIds = new Set<string>()
@@ -196,7 +199,14 @@ export function filterProtectedToolMessages(
         const message = searchContext.rawMessagesById.get(messageId)
         if (!message) continue
 
-        if (messageContainsProtectedTool(message, protectedTools, protectedFilePatterns)) {
+        if (
+            messageContainsProtectedTool(
+                message,
+                protectedTools,
+                protectedFilePatterns,
+                protectedMessageIds,
+            )
+        ) {
             removedMessageIds.add(messageId)
             const parts = Array.isArray(message.parts) ? message.parts : []
             for (const part of parts) {

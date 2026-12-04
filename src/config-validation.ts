@@ -18,6 +18,7 @@ export const VALID_CONFIG_KEYS = new Set([
     "experimental.allowSubAgents",
     "experimental.customPrompts",
     "protectedFilePatterns",
+    "protectedLatestReadPatterns",
     "commands",
     "commands.enabled",
     "commands.protectedTools",
@@ -169,16 +170,18 @@ export function validateConfigTypes(config: Record<string, any>): ValidationErro
         }
     }
 
-    if (config.protectedFilePatterns !== undefined) {
-        if (!Array.isArray(config.protectedFilePatterns)) {
+    for (const key of ["protectedFilePatterns", "protectedLatestReadPatterns"]) {
+        const patterns = config[key]
+        if (patterns === undefined) continue
+        if (!Array.isArray(patterns)) {
             errors.push({
-                key: "protectedFilePatterns",
+                key,
                 expected: "string[]",
-                actual: typeof config.protectedFilePatterns,
+                actual: typeof patterns,
             })
-        } else if (!config.protectedFilePatterns.every((v: unknown) => typeof v === "string")) {
+        } else if (!patterns.every((v: unknown) => typeof v === "string")) {
             errors.push({
-                key: "protectedFilePatterns",
+                key,
                 expected: "string[]",
                 actual: "non-string entries",
             })

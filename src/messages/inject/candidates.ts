@@ -4,6 +4,7 @@ import { isIgnoredUserMessage, isSyntheticMessage } from "../query"
 import type { SessionState, WithParts } from "../../state"
 import { computeProtectedRefs } from "./utils"
 import { messageContainsProtectedTool } from "../../compress/protected-content"
+import { findProtectedLatestReadMessages } from "../../compress/latest-read"
 import { buildSearchContext } from "../../compress/search"
 import {
     prepareExecutableRangePlans,
@@ -257,6 +258,7 @@ function buildDrafts(
     state: SessionState,
     config: PluginConfig,
     protectedRefs: Set<string>,
+    latestReads: ReadonlySet<string>,
 ): { drafts: CandidateDraft[]; omissions: CandidateOmission[] } {
     const drafts: CandidateDraft[] = []
     const omissions: CandidateOmission[] = []
@@ -271,6 +273,7 @@ function buildDrafts(
                 message,
                 config.compress.protectedTools,
                 config.protectedFilePatterns,
+                latestReads,
             ),
         )
         if (recentProtected || protectedToolOrFile) {
@@ -354,6 +357,7 @@ function validateDraft(
     state: SessionState,
     config: PluginConfig,
     protectedRefs: Set<string>,
+    latestReads: ReadonlySet<string>,
     prepared?: ExecutableRangePlansResult,
 ): { candidate: CompressionCandidate } | { omission: CandidateOmission } {
     const source = messages.slice(unit.startIndex, unit.endIndex + 1)
@@ -378,6 +382,7 @@ function validateDraft(
                 message,
                 config.compress.protectedTools,
                 config.protectedFilePatterns,
+                latestReads,
             ),
         )
     ) {
@@ -469,9 +474,14 @@ export function planCompressionCandidates(
     config: PluginConfig,
 ): CompressionCandidatePlan {
     const protectedRefs = computeProtectedRefs(messages, state, config.compress)
+    const latestReads = findProtectedLatestReadMessages(
+        messages,
+        config.protectedLatestReadPatterns,
+        state,
+    )
     const { units, omissions } = buildAtomicUnits(messages, state)
     const minChars = config.compress.minCompressRange ?? 5000
-    const draftResult = buildDrafts(units, minChars, state, config, protectedRefs)
+    const draftResult = buildDrafts(units, minChars, state, config, protectedRefs, latestReads)
     const drafts = draftResult.drafts
     const candidates: CompressionCandidate[] = []
     const allOmissions = [...omissions, ...draftResult.omissions]
@@ -523,6 +533,7 @@ export function planCompressionCandidates(
             state,
             config,
             protectedRefs,
+            latestReads,
             prepared,
         )
         if ("candidate" in validated) {

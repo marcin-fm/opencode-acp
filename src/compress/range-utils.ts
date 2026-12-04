@@ -2,6 +2,7 @@ import type { Logger } from "../logger"
 import type { CompressionBlock, SessionState } from "../state"
 import type { PluginConfig } from "../config"
 import { countMessageCharacters } from "../context-usage"
+import { findProtectedLatestReadMessages } from "./latest-read"
 import {
     filterLastUserMessage,
     filterProtectedRecentMessages,
@@ -148,6 +149,11 @@ export function prepareExecutableRangePlans(
               }
     const resolvedPlans = resolveRanges(normalizedArgs, searchContext, state, logger, options)
     validateNonOverlapping(resolvedPlans)
+    const latestReads = findProtectedLatestReadMessages(
+        searchContext.rawMessages,
+        config.protectedLatestReadPatterns,
+        state,
+    )
 
     const filteredPlans = resolvedPlans
         .map((plan) => ({
@@ -157,6 +163,7 @@ export function prepareExecutableRangePlans(
                 searchContext,
                 config.compress.protectedTools,
                 config.protectedFilePatterns,
+                latestReads,
             ),
         }))
         .map((plan) => ({

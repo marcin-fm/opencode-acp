@@ -192,6 +192,107 @@ test("dangerous does not change ranges when recent protection is disabled", asyn
     }
 })
 
+test("latest-read protection keeps complete copies across partial and failed rereads", async (t) => {
+    const path = "/docs/policies.md"
+    const read = (
+        id: string,
+        lines: string,
+        footer: string,
+        status: "completed" | "error" = "completed",
+        filePath = path,
+    ) => ({
+        id,
+        type: "assistant",
+        content: [
+            {
+                type: "tool",
+                id: `${id}-call`,
+                name: "read",
+                state: {
+                    status,
+                    input: { filePath },
+                    content: `<path>${filePath}</path>\n<type>file</type>\n<content>\n${lines}\n\n(${footer})\n</content>`,
+                },
+            },
+        ],
+    })
+    const eof = "End of file - total 2 lines"
+    const partial = "Showing lines 1-1 of 2. Use offset=2 to continue."
+    const f = await fixture(t, [
+        read("old", "1: First\n2: Second", eof),
+        read("chunk-start", "1: New first", partial),
+        read("chunk-end", "2: New second", eof),
+        read("incomplete", "1: Latest first", partial),
+        read("failed", "1: Failed first\n2: Failed second", eof, "error"),
+        read("other-file", "1: Other rules\n2: More rules", eof, "completed", "/other/policies.md"),
+        assistant("tail"),
+    ])
+    f.config.protectedLatestReadPatterns = ["**/policies.md"]
+    const args = { topic: "Policy reads", content: [f.entry("old", "tail")], dangerous: true }
+    assert.deepEqual(f.plan(args).plans[0]!.selection.messageIds, [
+        "old",
+        "incomplete",
+        "failed",
+        "tail",
+    ])
+
+    f.config.protectedFilePatterns = [path]
+    assert.deepEqual(f.plan(args).plans[0]!.selection.messageIds, ["tail"])
+})
+
+test("latest-read protection recognizes native OpenCode file pages", async (t) => {
+    const filePath = "/docs/policies.md"
+    const read = (id: string, content: string, path = filePath) => ({
+        id,
+        type: "assistant",
+        content: [
+            {
+                type: "tool",
+                id: `${id}-call`,
+                name: "read",
+                state: { status: "completed", input: { path }, content },
+            },
+        ],
+    })
+    const f = await fixture(t, [
+        read("old-native", `Read file ${filePath}, lines 1-2\n1: First\n2: Second`),
+        read(
+            "native-start",
+            `Read file ${filePath}, lines 1-1\n1: New first\n[Output truncated. Continue reading with offset: 2]`,
+        ),
+        read("native-end", `Read file ${filePath}, lines 2-2\n2: `),
+        read(
+            "partial-native",
+            `Read file ${filePath}, lines 1-1\n1: Later first\n[Output truncated. Continue reading with offset: 2]`,
+        ),
+        read("clipped-native", `Read file ${filePath}, lines 1-2\n1: Missing the rest`),
+        read(
+            "oversized-native",
+            `Read file ${filePath}, line 1\n1: [line 1 is oversized]\nshort excerpt`,
+        ),
+        read(
+            "past-end",
+            `Read file ${filePath}, lines 2-2 (offset 5 is past the end; the file has 2 lines)\n2: Tail`,
+        ),
+        read("empty-native", "Read file /other/policies.md, 0 lines", "/other/policies.md"),
+        assistant("tail"),
+    ])
+    f.config.protectedLatestReadPatterns = ["**/policies.md"]
+    const args = {
+        topic: "Policy reads",
+        content: [f.entry("old-native", "tail")],
+        dangerous: true,
+    }
+    assert.deepEqual(f.plan(args).plans[0]!.selection.messageIds, [
+        "old-native",
+        "partial-native",
+        "clipped-native",
+        "oversized-native",
+        "past-end",
+        "tail",
+    ])
+})
+
 for (const dangerous of [undefined, false, true]) {
     test(`compress tool ${String(dangerous)} ${dangerous ? "folds" : "preserves"} a recent message`, async (t) => {
         const f = await fixture(t, [

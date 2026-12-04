@@ -314,6 +314,7 @@ function renderOverview(
                 ctx.config?.compress?.protectedTools ?? [],
                 ctx.config?.protectedFilePatterns ?? [],
                 protectedRefs,
+                ctx.config?.protectedLatestReadPatterns,
             )
             if (contextRanges.compressible.length > 0 || contextRanges.protected.length > 0) {
                 lines.push("")
@@ -353,6 +354,7 @@ function renderUncompressedRanges(rawMessages: WithParts[], ctx: StatusRenderCon
         ctx.config?.compress?.protectedTools ?? [],
         ctx.config?.protectedFilePatterns ?? [],
         protectedRefs,
+        ctx.config?.protectedLatestReadPatterns,
     )
     const compressible = contextRanges.compressible
     const totalTokens = compressible.reduce((s, r) => s + r.tokens, 0)
@@ -396,6 +398,7 @@ function renderCompressionCandidates(rawMessages: WithParts[], ctx: StatusRender
             ctx.config.compress.protectedTools ?? [],
             ctx.config.protectedFilePatterns ?? [],
             protectedRefs,
+            ctx.config.protectedLatestReadPatterns,
         )
         const protectedText = formatCompressibleRanges([], contextRanges.protected)
         if (plan.candidates.length === 0) {
@@ -752,6 +755,7 @@ export function createAcpStatusToolV2(factoryCtx: ToolFactoryContext): V2ToolInf
                     effectiveCtx.config.compress.protectedTools,
                     effectiveCtx.config.protectedFilePatterns,
                     protectedRefs,
+                    effectiveCtx.config.protectedLatestReadPatterns,
                 )
                 const ranges = filterRecommendedRanges(
                     contextRanges.compressible,
@@ -766,6 +770,7 @@ export function createAcpStatusToolV2(factoryCtx: ToolFactoryContext): V2ToolInf
                     effectiveCtx.state,
                     effectiveCtx.config.compress.protectedTools,
                     effectiveCtx.config.protectedFilePatterns,
+                    effectiveCtx.config.protectedLatestReadPatterns,
                 )
                 const targetLimit = resolveContextTokenLimit(
                     effectiveCtx.config,

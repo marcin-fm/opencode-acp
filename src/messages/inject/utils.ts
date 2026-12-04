@@ -1,6 +1,7 @@
 import type { SessionState, WithParts } from "../../state"
 import type { PluginConfig, CompressConfig, CompressModelOverrides } from "../../config"
 import { messageContainsProtectedTool } from "../../compress/protected-content"
+import { findProtectedLatestReadMessages } from "../../compress/latest-read"
 import {
     isToolNameProtected,
     getFilePathsFromParameters,
@@ -604,7 +605,13 @@ export function estimateContextComposition(
     state?: SessionState,
     protectedTools: string[] = [],
     protectedFilePatterns: string[] = [],
+    protectedLatestReadPatterns?: readonly string[],
 ): ContextComposition {
+    const latestReads = findProtectedLatestReadMessages(
+        messages,
+        protectedLatestReadPatterns,
+        state,
+    )
     let toolTokens = 0
     let codeTokens = 0
     let summaryTokens = 0
@@ -627,9 +634,12 @@ export function estimateContextComposition(
             msgId.startsWith("msg_acp_summary") ||
             text.includes("[Compressed conversation section]")
 
-        const isProtected =
-            (protectedTools.length > 0 || protectedFilePatterns.length > 0) &&
-            messageContainsProtectedTool(msg, protectedTools, protectedFilePatterns)
+        const isProtected = messageContainsProtectedTool(
+            msg,
+            protectedTools,
+            protectedFilePatterns,
+            latestReads,
+        )
 
         let msgTotal = 0
         let msgTool = 0
@@ -779,7 +789,13 @@ export function buildCompressibleRanges(
     protectedTools: string[] = [],
     protectedFilePatterns: string[] = [],
     protectedZoneRefs?: Set<string>,
+    protectedLatestReadPatterns?: readonly string[],
 ): ContextRanges {
+    const latestReads = findProtectedLatestReadMessages(
+        messages,
+        protectedLatestReadPatterns,
+        state,
+    )
     const msgInfo: {
         ref: string
         rawIndex: number
@@ -802,10 +818,7 @@ export function buildCompressibleRanges(
         const ref = state.messageIds.byRawId.get(msg.info.id)
         if (!ref) continue
 
-        if (
-            (protectedTools.length > 0 || protectedFilePatterns.length > 0) &&
-            messageContainsProtectedTool(msg, protectedTools, protectedFilePatterns)
-        ) {
+        if (messageContainsProtectedTool(msg, protectedTools, protectedFilePatterns, latestReads)) {
             // Issue #359: must match the pipeline min-size check counter; JSON.stringify(part) overstates tool parts
             const tokens = Math.round(countMessageCharacters(msg) / 4)
             const tools = new Set<string>()
@@ -814,7 +827,10 @@ export function buildCompressibleRanges(
                     const toolName = (part as any)?.tool
                     const callID = (part as any)?.callID
                     if (toolName && callID) {
-                        if (isToolNameProtected(toolName, protectedTools)) {
+                        if (
+                            isToolNameProtected(toolName, protectedTools) ||
+                            (toolName === "read" && latestReads.has(msg.info.id))
+                        ) {
                             tools.add(toolName)
                         } else if (protectedFilePatterns.length > 0) {
                             const filePaths = getFilePathsFromParameters(
