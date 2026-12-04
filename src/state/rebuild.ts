@@ -29,6 +29,7 @@ import {
     resolveSelection,
 } from "../compress/search"
 import { filterProtectedToolMessages } from "../compress/protected-content"
+import { findProtectedLatestReadMessages } from "../compress/latest-read"
 import { resolveRanges } from "../compress/range-utils"
 import {
     allocateBlockId,
@@ -401,6 +402,7 @@ function rebuildRangeInvocation(
     invocation: CompressInvocation,
     protectedTools: string[],
     protectedFilePatterns: string[],
+    latestReads: ReadonlySet<string>,
     gcConfig: GCConfig | undefined,
     logger: Logger,
 ): number {
@@ -419,6 +421,7 @@ function rebuildRangeInvocation(
             searchContext,
             protectedTools,
             protectedFilePatterns,
+            latestReads,
         )
         if (filteredSelection.messageIds.length === 0) {
             continue
@@ -513,6 +516,7 @@ function rebuildMessageInvocation(
     input: CompressMessageToolArgs,
     searchContext: SearchContext,
     invocation: CompressInvocation,
+    latestReads: ReadonlySet<string>,
     gcConfig: GCConfig | undefined,
 ): number {
     const runId = allocateRunId(state)
@@ -520,7 +524,7 @@ function rebuildMessageInvocation(
 
     for (const entry of input.content) {
         const resolved = resolveMessageEntry(entry, searchContext, state)
-        if (!resolved) {
+        if (!resolved || resolved.selection.messageIds.some((id) => latestReads.has(id))) {
             continue
         }
 
@@ -612,10 +616,18 @@ export function rebuildCompressionState(
         }
         // Old invocations must not accidentally prune a host input that was
         // absent from their original ref/selection view.
-        const searchContext = buildSearchContext(
-            state,
-            invocation.hostInputRefs ? messages : legacyMessages,
-        )
+        const history = invocation.hostInputRefs ? messages : legacyMessages
+        const searchContext = buildSearchContext(state, history)
+        const latestReads = config.protectedLatestReadPatterns?.length
+            ? findProtectedLatestReadMessages(
+                  history.slice(
+                      0,
+                      history.findIndex((message) => message.info.id === invocation.messageId) + 1,
+                  ),
+                  config.protectedLatestReadPatterns,
+                  state,
+              )
+            : new Set<string>()
 
         try {
             if (isRangeInput(invocation.input)) {
@@ -626,6 +638,7 @@ export function rebuildCompressionState(
                     invocation,
                     protectedTools,
                     protectedFilePatterns,
+                    latestReads,
                     gcConfig,
                     logger,
                 )
@@ -635,6 +648,7 @@ export function rebuildCompressionState(
                     invocation.input as CompressMessageToolArgs,
                     searchContext,
                     invocation,
+                    latestReads,
                     gcConfig,
                 )
             }

@@ -406,6 +406,7 @@ export const injectCompressNudges = async (
               state,
               config.compress.protectedTools,
               config.protectedFilePatterns,
+              config.protectedLatestReadPatterns,
           )
         : null
 
@@ -424,6 +425,7 @@ export const injectCompressNudges = async (
               config.compress.protectedTools,
               config.protectedFilePatterns,
               protectedRefs,
+              config.protectedLatestReadPatterns,
           )
         : { compressible: [], protected: [] }
 

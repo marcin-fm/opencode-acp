@@ -2,6 +2,7 @@ import { SessionState, WithParts } from "../state"
 import type { PluginConfig } from "../config"
 import { Logger } from "../logger"
 import { messageContainsProtectedTool } from "../compress/protected-content"
+import { findProtectedLatestReadMessages } from "../compress/latest-read"
 import {
     COMPACTED_TOOL_OUTPUT_PLACEHOLDER,
     countTokens,
@@ -117,6 +118,11 @@ export function enforceContextBudget(
     const protectedIndex = messages.length - PROTECT_RECENT_MESSAGES
 
     const candidates: Array<{ part: any; content: string; tokens: number; index: number }> = []
+    const latestReads = findProtectedLatestReadMessages(
+        messages,
+        config.protectedLatestReadPatterns,
+        state,
+    )
     for (let mi = 0; mi < protectedIndex; mi++) {
         if (mi === 0 && messages[mi].info.role === "user") continue
         const msg = messages[mi]
@@ -125,6 +131,7 @@ export function enforceContextBudget(
                 msg,
                 config.compress?.protectedTools ?? [],
                 config.protectedFilePatterns ?? [],
+                latestReads,
             )
         ) {
             continue

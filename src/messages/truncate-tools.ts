@@ -4,6 +4,7 @@ import { Logger } from "../logger"
 import { getCurrentTokenUsage, countTokens, extractCompletedToolOutput } from "../context-usage"
 import { resolveEffectiveContextLimit } from "../state/utils"
 import { messageContainsProtectedTool } from "../compress/protected-content"
+import { findProtectedLatestReadMessages } from "../compress/latest-read"
 
 const TRUNCATION_MARKER = "[truncated for context space"
 const MIN_OUTPUT_TOKENS = 1000
@@ -101,6 +102,11 @@ export function truncateLargeToolOutputs(
     if (currentTokens < threshold) return
 
     const protectedIndex = messages.length - PROTECT_RECENT_MESSAGES
+    const latestReads = findProtectedLatestReadMessages(
+        messages,
+        config.protectedLatestReadPatterns,
+        state,
+    )
 
     const candidates: Array<{ part: any; content: string; tokens: number }> = []
 
@@ -113,6 +119,7 @@ export function truncateLargeToolOutputs(
                 msg,
                 config.compress?.protectedTools ?? [],
                 config.protectedFilePatterns ?? [],
+                latestReads,
             )
         ) {
             continue

@@ -192,6 +192,54 @@ test("dangerous does not change ranges when recent protection is disabled", asyn
     }
 })
 
+test("latest-read protection keeps complete copies across partial and failed rereads", async (t) => {
+    const path = "/docs/policies.md"
+    const read = (
+        id: string,
+        lines: string,
+        footer: string,
+        status: "completed" | "error" = "completed",
+        filePath = path,
+    ) => ({
+        id,
+        type: "assistant",
+        content: [
+            {
+                type: "tool",
+                id: `${id}-call`,
+                name: "read",
+                state: {
+                    status,
+                    input: { filePath },
+                    content: `<path>${filePath}</path>\n<type>file</type>\n<content>\n${lines}\n\n(${footer})\n</content>`,
+                },
+            },
+        ],
+    })
+    const eof = "End of file - total 2 lines"
+    const partial = "Showing lines 1-1 of 2. Use offset=2 to continue."
+    const f = await fixture(t, [
+        read("old", "1: First\n2: Second", eof),
+        read("chunk-start", "1: New first", partial),
+        read("chunk-end", "2: New second", eof),
+        read("incomplete", "1: Latest first", partial),
+        read("failed", "1: Failed first\n2: Failed second", eof, "error"),
+        read("other-file", "1: Other rules\n2: More rules", eof, "completed", "/other/policies.md"),
+        assistant("tail"),
+    ])
+    f.config.protectedLatestReadPatterns = ["**/policies.md"]
+    const args = { topic: "Policy reads", content: [f.entry("old", "tail")], dangerous: true }
+    assert.deepEqual(f.plan(args).plans[0]!.selection.messageIds, [
+        "old",
+        "incomplete",
+        "failed",
+        "tail",
+    ])
+
+    f.config.protectedFilePatterns = [path]
+    assert.deepEqual(f.plan(args).plans[0]!.selection.messageIds, ["tail"])
+})
+
 for (const dangerous of [undefined, false, true]) {
     test(`compress tool ${String(dangerous)} ${dangerous ? "folds" : "preserves"} a recent message`, async (t) => {
         const f = await fixture(t, [

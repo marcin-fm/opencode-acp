@@ -173,6 +173,24 @@ ACP 使用自己的配置文件，按以下顺序加载：
 - `"acp_compress"` 始终被强制保护，因为工具调用的 `summary` 参数承载已压缩对话的记录。
 - 设置 `[]` 仅保留对 `acp_compress` 的强制保护；设置 `["task"]` 保护 `task` 和 `acp_compress`。
 
+### Latest-read file protection
+
+Use the top-level `protectedLatestReadPatterns` glob list to retain the latest
+complete, successful OpenCode `read` of each matching file. A file read in
+contiguous chunks is protected once the chunks cover the entire file. A failed
+or incomplete reread does not replace the previous complete copy. Older reads
+remain eligible for compression.
+
+```jsonc
+{
+    "protectedLatestReadPatterns": ["**/policies.md"],
+}
+```
+
+The list defaults to empty. If a file also matches `protectedFilePatterns`, the
+existing protection still applies to all matching operations. Move a pattern
+from that list to `protectedLatestReadPatterns` to retain only the latest read.
+
 ### 质量门控
 
 质量门控默认关闭，使用 `rouge-recall-v1` 算法检查摘要长度、留存比例和词汇覆盖。启用方式：

@@ -276,6 +276,7 @@ export interface PluginConfig {
     commands: Commands
     experimental: ExperimentalConfig
     protectedFilePatterns: string[]
+    protectedLatestReadPatterns?: string[]
     compress: CompressConfig
     gc: GCConfig
     qualityGate: QualityGateConfig
@@ -370,6 +371,7 @@ const defaultConfig: PluginConfig = {
         customPrompts: false,
     },
     protectedFilePatterns: [],
+    protectedLatestReadPatterns: [],
     compress: {
         permission: "allow",
         showCompression: true,
@@ -693,6 +695,7 @@ export function deepCloneConfig(config: PluginConfig): PluginConfig {
         },
         experimental: { ...config.experimental },
         protectedFilePatterns: [...config.protectedFilePatterns],
+        protectedLatestReadPatterns: [...(config.protectedLatestReadPatterns ?? [])],
         compress: {
             ...config.compress,
             modelMaxLimits: { ...config.compress.modelMaxLimits },
@@ -795,6 +798,16 @@ function mergeLayer(config: PluginConfig, data: Record<string, any>): PluginConf
         experimental: mergeExperimental(config.experimental, data.experimental as any),
         protectedFilePatterns: [
             ...new Set([...config.protectedFilePatterns, ...(data.protectedFilePatterns ?? [])]),
+        ],
+        protectedLatestReadPatterns: [
+            ...new Set([
+                ...(config.protectedLatestReadPatterns ?? []),
+                ...(Array.isArray(data.protectedLatestReadPatterns)
+                    ? data.protectedLatestReadPatterns.filter(
+                          (pattern) => typeof pattern === "string",
+                      )
+                    : []),
+            ]),
         ],
         compress: mergeCompress(config.compress, data.compress as CompressOverride),
         gc: mergeGC(config.gc, data.gc as Partial<GCConfig>),
