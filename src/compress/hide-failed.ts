@@ -29,7 +29,7 @@ export function hideFailedCompressCalls(messages: WithParts[]): number {
 
     for (let i = 0; i < messages.length; i++) {
         const msg = messages[i]!
-        if (msg.info.id === mostRecentFailedId) continue
+        if (msg.pinned || msg.info.id === mostRecentFailedId) continue
 
         const parts = Array.isArray(msg.parts) ? msg.parts : []
         if (parts.length === 0) continue

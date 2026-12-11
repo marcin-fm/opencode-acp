@@ -4,6 +4,7 @@ import type { Message, Part } from "./message-types"
 export interface WithParts {
     info: Message
     parts: Part[]
+    pinned?: boolean
 }
 
 export interface SessionStats {

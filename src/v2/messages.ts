@@ -1,4 +1,6 @@
 import type { WithParts } from "../state"
+import type { Logger } from "../logger"
+import type { SessionDomain } from "@opencode/plugin/promise/session"
 import { COMPACTED_TOOL_OUTPUT_PLACEHOLDER, parseProviderUsage } from "../context-usage"
 
 // Assets belong to the host SDK instance (including private fields). Keep the
@@ -87,6 +89,7 @@ function convertToolPart(part: V2ToolPart): Record<string, unknown> {
     const state = part.state
     const status = state?.status ?? (part.result !== undefined ? "completed" : "pending")
     const output = state?.content ?? state?.error ?? part.result
+    const pinnedRefs = state?.metadata?.acpExcludedPinnedRefs
 
     return {
         type: "tool",
@@ -100,7 +103,14 @@ function convertToolPart(part: V2ToolPart): Record<string, unknown> {
                 ? { content: structuredClone(output) }
                 : {}),
             ...(state?.metadata?.acpHostInputRefs === true
-                ? { metadata: { acpHostInputRefs: true } }
+                ? {
+                      metadata: {
+                          acpHostInputRefs: true,
+                          ...(part.name === "acp_compress" && Array.isArray(pinnedRefs)
+                              ? { acpExcludedPinnedRefs: pinnedRefs }
+                              : {}),
+                      },
+                  }
                 : {}),
         },
     }
@@ -229,18 +239,48 @@ export async function fetchV2SessionMessages(
     client: unknown,
     sessionID: string,
     requestMessages?: readonly unknown[],
+    logger?: Logger,
 ): Promise<WithParts[]> {
     const runtime = client as {
-        session?: { context?: (input: { sessionID: string }) => Promise<unknown> }
+        session?: {
+            context?: (input: { sessionID: string }) => Promise<unknown>
+            get?: SessionDomain["get"]
+        }
     }
     if (typeof runtime.session?.context !== "function") {
         return []
     }
-    return fromV2SessionMessages(
-        await runtime.session.context({ sessionID }),
-        sessionID,
-        requestMessages,
-    )
+    const [context, session] = await Promise.all([
+        runtime.session.context({ sessionID }),
+        // Fork recovery uses durable history independently of the current UI pins.
+        logger
+            ? runtime.session.get?.({ sessionID }).catch((error: unknown) => {
+                  logger.warn("Could not read OpenChamber context pins", { sessionID, error })
+              })
+            : undefined,
+    ])
+    const messages = fromV2SessionMessages(context, sessionID, requestMessages)
+    const metadata = session?.metadata?.openchamber as
+        { context_obligatory_messages?: unknown } | undefined
+    const pins = metadata?.context_obligatory_messages
+    if (!Array.isArray(pins)) return messages
+
+    const pinnedRoles = new Map<string, "user" | "assistant">()
+    for (const pin of pins) {
+        if (
+            typeof pin?.id === "string" &&
+            (pin.role === "user" || pin.role === "assistant") &&
+            (pin.sessionID === undefined || pin.sessionID === sessionID)
+        ) {
+            pinnedRoles.set(pin.id, pin.role)
+        }
+    }
+    for (const message of messages) {
+        if (!message.info.hostInput && pinnedRoles.get(message.info.id) === message.info.role) {
+            message.pinned = true
+        }
+    }
+    return messages
 }
 
 function toolIdentity(part: Record<string, unknown>) {

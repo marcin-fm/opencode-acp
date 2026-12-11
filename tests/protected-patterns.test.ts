@@ -4,7 +4,7 @@ import { getFilePathsFromParameters, isFilePathProtected } from "../src/protecte
 import {
     appendProtectedTools,
     filterProtectedToolMessages,
-    messageContainsProtectedTool,
+    isMessageProtected,
 } from "../src/compress/protected-content"
 import { buildSearchContext } from "../src/compress/search"
 import type { SelectionResolution } from "../src/compress/types"
@@ -142,9 +142,9 @@ for (const [tool, input] of [
             requiredBlockIds: [],
         }
         const patterns = ["**/AGENTS.md"]
-        assert.equal(messageContainsProtectedTool(messages[0], [], patterns), true)
-        assert.equal(messageContainsProtectedTool(messages[1], [], patterns), false)
-        assert.equal(messageContainsProtectedTool(messages[0], [], []), false)
+        assert.equal(isMessageProtected(messages[0], [], patterns), true)
+        assert.equal(isMessageProtected(messages[1], [], patterns), false)
+        assert.equal(isMessageProtected(messages[0], [], []), false)
         const filtered = filterProtectedToolMessages(selection, search, [], patterns)
         assert.deepEqual(filtered.messageIds, ["other"])
         assert.deepEqual(filtered.toolIds, ["ordinary"])

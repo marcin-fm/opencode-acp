@@ -160,13 +160,13 @@ export async function appendProtectedTools(
     return summary + heading + protectedOutputs.join("")
 }
 
-export function messageContainsProtectedTool(
+export function isMessageProtected(
     message: WithParts,
     protectedTools: string[],
     protectedFilePatterns: string[] = [],
     protectedMessageIds?: ReadonlySet<string>,
 ): boolean {
-    if (protectedMessageIds?.has(message.info.id)) return true
+    if (message.pinned || protectedMessageIds?.has(message.info.id)) return true
     const parts = Array.isArray(message.parts) ? message.parts : []
     for (const part of parts) {
         if (part.type !== "tool" || !part.callID) continue
@@ -200,12 +200,7 @@ export function filterProtectedToolMessages(
         if (!message) continue
 
         if (
-            messageContainsProtectedTool(
-                message,
-                protectedTools,
-                protectedFilePatterns,
-                protectedMessageIds,
-            )
+            isMessageProtected(message, protectedTools, protectedFilePatterns, protectedMessageIds)
         ) {
             removedMessageIds.add(messageId)
             const parts = Array.isArray(message.parts) ? message.parts : []

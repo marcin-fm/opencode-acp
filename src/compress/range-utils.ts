@@ -200,7 +200,7 @@ export function prepareExecutableRangePlans(
             .map((id) => state.messageIds.byRawId.get(id) ?? id)
             .join(", ")
         throw new Error(
-            "All selected messages were filtered out by protected tool/file, last-user, or recent-message protection. " +
+            "All selected messages were filtered out by context pin, protected tool/file, last-user, or recent-message protection. " +
                 `They remain in visible context (${protectedRefs}${protectedMessageIds.length > 12 ? ", …" : ""}).`,
         )
     }

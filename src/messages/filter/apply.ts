@@ -80,6 +80,7 @@ export function applyMessageFilters(
     const immediateFilters = allFilters.filter((f) => !f.keepLastOnly)
     for (let i = 0; i < messages.length; i++) {
         const msg = messages[i]
+        if (msg.pinned) continue
         const role = (msg.info as { role?: string }).role ?? "unknown"
         for (const part of msg.parts ?? []) {
             const text = (part as { text?: string }).text
@@ -117,6 +118,7 @@ export function applyMessageFilters(
         let kept = 0
         for (let i = messages.length - 1; i >= 0; i--) {
             const msg = messages[i]
+            if (msg.pinned) continue
             const role = (msg.info as { role?: string }).role ?? "unknown"
             const parts = msg.parts ?? []
             for (let p = parts.length - 1; p >= 0; p--) {

@@ -60,7 +60,7 @@ export async function prepareSession(
 ): Promise<PreparedSession> {
     await ctx.assertPermission(toolCtx.sessionID)
 
-    let rawMessages = await fetchSessionMessages(ctx.client, toolCtx.sessionID)
+    let rawMessages = await fetchSessionMessages(ctx.client, toolCtx.sessionID, ctx.logger)
 
     await ensureSessionInitialized(
         ctx.client,

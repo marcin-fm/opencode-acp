@@ -45,7 +45,7 @@ async function prepareDecompressSession(
 ): Promise<{ rawMessages: WithParts[] }> {
     await ctx.assertPermission(toolCtx.sessionID)
 
-    const rawMessages = await fetchSessionMessages(ctx.client, toolCtx.sessionID)
+    const rawMessages = await fetchSessionMessages(ctx.client, toolCtx.sessionID, ctx.logger)
 
     await ensureSessionInitialized(
         ctx.client,

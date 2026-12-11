@@ -1,6 +1,12 @@
 import type { PluginConfig } from "../config"
-import type { WithParts } from "../state"
+import type { SessionState, WithParts } from "../state"
 import { isMessageWithInfo } from "./shape"
+
+export function isHiddenByCompression(message: WithParts, state: SessionState): boolean {
+    if (message.pinned) return false
+    const entry = state.prune.messages.byMessageId.get(message.info.id)
+    return (entry?.activeBlockIds.length ?? 0) > 0
+}
 
 export function isSyntheticMessage(message: WithParts): boolean {
     const id = message?.info?.id

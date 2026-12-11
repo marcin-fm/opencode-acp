@@ -82,7 +82,7 @@ export function dropCompressReasoning(messages: WithParts[], threshold: number):
 
     for (let i = 0; i < lastUserIndex; i++) {
         const message = messages[i]
-        if (!message || message.info.role !== "assistant") {
+        if (!message || message.pinned || message.info.role !== "assistant") {
             continue
         }
 

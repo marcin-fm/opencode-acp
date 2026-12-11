@@ -176,7 +176,12 @@ export const AcpV2Plugin = Plugin.define({
             await diagnoseContext(logger, event.sessionID, async (diagnostic) => {
                 const timeline = diagnostic?.timeline("context", "fetchSessionMessages")
                 const checkpoint = (stage: string) => timeline?.next(stage)
-                const messages = await fetchV2SessionMessages(ctx, event.sessionID, event.messages)
+                const messages = await fetchV2SessionMessages(
+                    ctx,
+                    event.sessionID,
+                    event.messages,
+                    logger,
+                )
                 checkpoint("prepareMessages")
                 if (diagnostic) diagnostic.counts.inputMessages = messages.length
                 if (messages.length === 0) {

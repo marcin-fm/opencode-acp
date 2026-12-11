@@ -1,7 +1,7 @@
 import type { SessionState, WithParts } from "../state"
 import type { Logger } from "../logger"
 import type { PluginConfig } from "../config"
-import { isHostInput, isUserPrompt } from "./query"
+import { isHiddenByCompression, isHostInput, isUserPrompt } from "./query"
 import { createSyntheticUserMessage } from "./utils"
 
 export const prune = (
@@ -56,13 +56,7 @@ const filterCompressedRanges = (state: SessionState, messages: WithParts[]): voi
         return
     }
 
-    const survive: boolean[] = messages.map((msg) => {
-        const pruneEntry = state.prune.messages.byMessageId.get(msg.info.id)
-        if (!pruneEntry || pruneEntry.activeBlockIds.length === 0) {
-            return true
-        }
-        return false
-    })
+    const survive = messages.map((message) => !isHiddenByCompression(message, state))
 
     // Preserve the original human task, not a host-delivered handoff payload.
     const firstUserIdx = messages.findIndex(isUserPrompt)

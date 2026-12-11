@@ -117,6 +117,7 @@ export function hideConsumedCompressCalls(state: SessionState, messages: WithPar
     let hidden = 0
     for (let i = 0; i < messages.length; i++) {
         const msg = messages[i]!
+        if (msg.pinned) continue
         const parts = Array.isArray(msg.parts) ? msg.parts : []
         let changed = false
         const remaining: Part[] = []

@@ -22,7 +22,7 @@
 
 import { extractCompletedToolOutput } from "../context-usage"
 import type { PluginConfig } from "../config"
-import { messageContainsProtectedTool } from "../compress/protected-content"
+import { isMessageProtected } from "../compress/protected-content"
 import { findProtectedLatestReadMessages } from "../compress/latest-read"
 import type { Logger } from "../logger"
 import type { SessionState, WithParts } from "../state"
@@ -81,7 +81,7 @@ export function applyStickyTruncations(
     let replayed = 0
     const seen = new Set<string>()
     for (const message of messages) {
-        const protectedMessage = messageContainsProtectedTool(
+        const protectedMessage = isMessageProtected(
             message,
             config.compress?.protectedTools ?? [],
             config.protectedFilePatterns ?? [],

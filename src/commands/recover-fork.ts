@@ -12,7 +12,7 @@ import {
     recoveryValue,
 } from "../state/persistence"
 import { applyForkRecovery, prepareForkRecovery } from "../state/fork-recovery"
-import { fetchSessionMessages } from "../compress/search"
+import { fetchV2SessionMessages } from "../v2/messages"
 import { sendIgnoredMessage } from "../ui/notification"
 
 export async function handleRecoverForkCommand(
@@ -67,7 +67,7 @@ export async function handleRecoverForkCommand(
             report =
                 "Rollback completed. The original persisted state will load on the next request."
         } else {
-            const messages = await fetchSessionMessages(ctx.client, ctx.sessionId)
+            const messages = await fetchV2SessionMessages(ctx.client, ctx.sessionId)
             const plan = await prepareForkRecovery(
                 ctx.client,
                 ctx.sessionId,

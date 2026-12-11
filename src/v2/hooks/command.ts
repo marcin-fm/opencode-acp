@@ -57,7 +57,7 @@ export function createCommandExecuteHandler(
                 )
                 throw new Error("__ACP_CONTEXT_HANDLED__")
             }
-            const messages = await fetchSessionMessages(client, input.sessionID)
+            const messages = await fetchSessionMessages(client, input.sessionID, logger)
 
             const state = await registry.getOrCreate(client, input.sessionID, messages, config)
 

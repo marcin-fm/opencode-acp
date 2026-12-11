@@ -3,7 +3,7 @@ import type { PluginConfig } from "../config"
 import { Logger } from "../logger"
 import { getCurrentTokenUsage, countTokens, extractCompletedToolOutput } from "../context-usage"
 import { resolveEffectiveContextLimit } from "../state/utils"
-import { messageContainsProtectedTool } from "../compress/protected-content"
+import { isMessageProtected } from "../compress/protected-content"
 import { findProtectedLatestReadMessages } from "../compress/latest-read"
 
 const TRUNCATION_MARKER = "[truncated for context space"
@@ -115,7 +115,7 @@ export function truncateLargeToolOutputs(
 
         const msg = messages[mi]
         if (
-            messageContainsProtectedTool(
+            isMessageProtected(
                 msg,
                 config.compress?.protectedTools ?? [],
                 config.protectedFilePatterns ?? [],

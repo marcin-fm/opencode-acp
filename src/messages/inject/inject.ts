@@ -820,7 +820,7 @@ export const injectCompressNudges = async (
                 composition.protectedTokens -
                 composition.summaryTokens
             if (composition.protectedTokens > 0) {
-                breakdown += `\n⚠️ ${fmt(composition.protectedTokens)} tokens are protected (environment-managed tools) — not compressible. Effective compressible: ~${fmt(compressibleTokens)}.`
+                breakdown += `\n⚠️ ${fmt(composition.protectedTokens)} protected tokens are not compressible. Effective compressible: ~${fmt(compressibleTokens)}.`
             }
 
             if (candidateText) {

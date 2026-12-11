@@ -437,15 +437,24 @@ export function createCompressRangeTool(factoryCtx: ToolFactoryContext): V2ToolI
                 : ""
             const protectedNote =
                 protectedMessageIds.length > 0
-                    ? `\n⚠️ ${protectedMessageIds.length} requested message(s) were NOT compressed because of protected-tool, last-user, or recent-message protection: ${protectedMessageIds
+                    ? `\n⚠️ ${protectedMessageIds.length} requested message(s) were NOT compressed because of context pin, protected-tool, last-user, or recent-message protection: ${protectedMessageIds
                           .slice(0, 12)
                           .map((id) => ctx.state.messageIds.byRawId.get(id) ?? id)
                           .join(
                               ", ",
                           )}${protectedMessageIds.length > 12 ? ", …" : ""}. Their content, including any images, remains in visible context.\n`
                     : ""
+            const excludedPinnedRefs = protectedMessageIds
+                .filter((id) => searchContext.rawMessagesById.get(id)?.pinned)
+                .map((id) => ctx.state.messageIds.byRawId.get(id))
+                .filter((ref): ref is string => ref !== undefined)
             return {
-                metadata: { acpHostInputRefs: true },
+                metadata: {
+                    acpHostInputRefs: true,
+                    ...(excludedPinnedRefs.length > 0
+                        ? { acpExcludedPinnedRefs: excludedPinnedRefs }
+                        : {}),
+                },
                 content: `Compressed ${totalCompressedMessages} messages into ${COMPRESSED_BLOCK_HEADER}.${skippedNote}${ackNote}${protectedNote}\nIMPORTANT: This was an automatic context compression. You MUST continue your previous task exactly where you left off. Do NOT ask the user what to do next.\n💡 Tip: Use acp_search_context('keyword') to find compressed content when you need it later.`,
             }
         },

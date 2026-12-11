@@ -11,7 +11,8 @@ import { prune } from "../src/messages/prune"
 import { PromptStore } from "../src/prompts/store"
 import { createSessionState, ensureSessionInitialized } from "../src/state"
 import { configureNativeStateStorage } from "../src/state/persistence"
-import { fromV2SessionMessages } from "../src/v2/messages"
+import { fetchV2SessionMessages, fromV2SessionMessages } from "../src/v2/messages"
+import { rebuildCompressionState } from "../src/state/rebuild"
 import { createCompressRangeTool } from "../src/compress/range"
 import { prepareExecutableRangePlans } from "../src/compress/range-utils"
 import { buildSearchContext } from "../src/compress/search"
@@ -59,10 +60,14 @@ async function fixture(
     config.compress.preserveRecentTokens = 0
     config.compress.protectedTools = []
     config.protectedFilePatterns = []
+    const pins: Array<{ id: string; role: string; sessionID?: string }> = []
     const client = {
         session: {
             context: async () => history,
-            get: async () => ({ id: sessionID }),
+            get: async () => ({
+                id: sessionID,
+                metadata: { openchamber: { context_obligatory_messages: pins } },
+            }),
             synthetic: async () => {},
         },
     }
@@ -89,8 +94,76 @@ async function fixture(
             assertPermission: async () => {},
         } as unknown as ToolFactoryContext)
     const toolContext = { sessionID, messageID: "current", id: "compress-call" }
-    return { config, state, messages, entry, plan, tool, toolContext, storage, logger }
+    return {
+        config,
+        state,
+        messages,
+        entry,
+        plan,
+        tool,
+        toolContext,
+        storage,
+        logger,
+        client,
+        pins,
+    }
 }
+
+test("OpenChamber pins protect originals, follow pin changes and preserve historical selection", async (t) => {
+    const current = { id: "current", type: "assistant", content: [] as unknown[] }
+    const history = [
+        { id: "prompt", type: "user", text: "Investigate the failure." },
+        assistant("folded", "ORIGINAL_FOLDED_PAYLOAD"),
+        { id: "pinned", type: "user", text: "ORIGINAL_PINNED_PAYLOAD" },
+        assistant("tail"),
+        { id: "followup", type: "user", text: "Continue the investigation." },
+        current,
+    ]
+    const f = await fixture(t, history)
+    const { sessionID } = f.toolContext
+    const input = {
+        topic: "Earlier work",
+        content: [f.entry("folded", "tail")],
+        dangerous: true,
+    }
+    f.pins.push(
+        { id: "pinned", role: "user", sessionID },
+        { id: "folded", role: "assistant", sessionID: "other-session" },
+        { id: "tail", role: "user", sessionID },
+    )
+    const result = await f.tool().execute(input as never, f.toolContext as never)
+    assert.deepEqual(result.metadata?.acpExcludedPinnedRefs, [f.entry("pinned").startId])
+    assert.match(result.content as string, /1 requested message\(s\) were NOT compressed/)
+    const block = [...f.state.prune.messages.blocksById.values()][0]!
+    assert.deepEqual(block.directMessageIds, ["folded", "tail"])
+
+    current.content.push({
+        type: "tool",
+        id: f.toolContext.id,
+        name: "acp_compress",
+        state: { status: "completed", input, content: result.content, metadata: result.metadata },
+    })
+    const project = async () => {
+        const messages = await fetchV2SessionMessages(f.client, sessionID, undefined, f.logger)
+        prune(f.state, f.logger, f.config, messages)
+        return messages.map((message) => message.info.id)
+    }
+    assert.ok(!(await project()).includes("folded"))
+    f.pins.splice(0, f.pins.length, { id: "folded", role: "assistant", sessionID })
+    assert.ok((await project()).includes("folded"))
+    assert.ok(block.active)
+    assert.deepEqual(block.directMessageIds, ["folded", "tail"])
+
+    const replay = createSessionState()
+    const raw = await fetchV2SessionMessages(f.client, sessionID, undefined, f.logger)
+    assert.equal(rebuildCompressionState(replay, raw, f.config, f.logger), 1)
+    const rebuiltBlock = [...replay.prune.messages.blocksById.values()][0]!
+    assert.deepEqual(rebuiltBlock.directMessageIds, block.directMessageIds)
+
+    f.pins.length = 0
+    assert.ok(!(await project()).includes("folded"))
+    assert.ok((await project()).includes("pinned"))
+})
 
 for (const mode of ["messages", "tokens"] as const) {
     test(`dangerous bypasses only explicitly opted-in recent ${mode} protection, including batches`, async (t) => {

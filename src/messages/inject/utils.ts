@@ -1,6 +1,6 @@
 import type { SessionState, WithParts } from "../../state"
 import type { PluginConfig, CompressConfig, CompressModelOverrides } from "../../config"
-import { messageContainsProtectedTool } from "../../compress/protected-content"
+import { isMessageProtected } from "../../compress/protected-content"
 import { findProtectedLatestReadMessages } from "../../compress/latest-read"
 import {
     isToolNameProtected,
@@ -634,7 +634,7 @@ export function estimateContextComposition(
             msgId.startsWith("msg_acp_summary") ||
             text.includes("[Compressed conversation section]")
 
-        const isProtected = messageContainsProtectedTool(
+        const isProtected = isMessageProtected(
             msg,
             protectedTools,
             protectedFilePatterns,
@@ -818,10 +818,11 @@ export function buildCompressibleRanges(
         const ref = state.messageIds.byRawId.get(msg.info.id)
         if (!ref) continue
 
-        if (messageContainsProtectedTool(msg, protectedTools, protectedFilePatterns, latestReads)) {
+        if (isMessageProtected(msg, protectedTools, protectedFilePatterns, latestReads)) {
             // Issue #359: must match the pipeline min-size check counter; JSON.stringify(part) overstates tool parts
             const tokens = Math.round(countMessageCharacters(msg) / 4)
             const tools = new Set<string>()
+            if (msg.pinned) tools.add("context pin")
             for (const part of msg.parts || []) {
                 if (part.type !== "text" && part.type !== "reasoning") {
                     const toolName = (part as any)?.tool

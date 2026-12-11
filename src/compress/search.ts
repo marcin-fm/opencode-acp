@@ -13,10 +13,15 @@ import {
     type ToolFactoryContext,
     resolveToolContext,
 } from "./types"
-import { fromV2SessionMessages } from "../v2/messages"
+import type { Logger } from "../logger"
+import { fetchV2SessionMessages } from "../v2/messages"
 
-export async function fetchSessionMessages(client: any, sessionId: string): Promise<WithParts[]> {
-    return fromV2SessionMessages(await client.session.context({ sessionID: sessionId }), sessionId)
+export async function fetchSessionMessages(
+    client: unknown,
+    sessionId: string,
+    logger: Logger,
+): Promise<WithParts[]> {
+    return fetchV2SessionMessages(client, sessionId, undefined, logger)
 }
 
 export function buildSearchContext(state: SessionState, rawMessages: WithParts[]): SearchContext {

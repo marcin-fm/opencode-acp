@@ -57,6 +57,7 @@ interface CompressInvocation {
     callId: string | undefined
     input: unknown
     hostInputRefs: boolean
+    excludedPinnedRefs: string[]
 }
 
 function collectCompressInvocations(messages: WithParts[]): CompressInvocation[] {
@@ -76,11 +77,15 @@ function collectCompressInvocations(messages: WithParts[]): CompressInvocation[]
                 continue
             }
 
+            const excludedPinnedRefs = part.state?.metadata?.acpExcludedPinnedRefs
             invocations.push({
                 messageId: message.info.id,
                 callId: typeof part.callID === "string" ? part.callID : undefined,
                 input,
                 hostInputRefs: part.state?.metadata?.acpHostInputRefs === true,
+                excludedPinnedRefs: Array.isArray(excludedPinnedRefs)
+                    ? excludedPinnedRefs.filter((ref): ref is string => typeof ref === "string")
+                    : [],
             })
         }
     }
@@ -571,6 +576,10 @@ export function rebuildCompressionState(
     config: PluginConfig,
     logger: Logger,
 ): number {
+    // Reconstruct historical selections independently of today's UI pins.
+    messages = messages.map((message) =>
+        message.pinned ? { ...message, pinned: undefined } : message,
+    )
     const invocations = collectCompressInvocations(messages)
     if (invocations.length === 0) {
         assignMessageRefs(state, messages)
@@ -618,16 +627,23 @@ export function rebuildCompressionState(
         // absent from their original ref/selection view.
         const history = invocation.hostInputRefs ? messages : legacyMessages
         const searchContext = buildSearchContext(state, history)
-        const latestReads = config.protectedLatestReadPatterns?.length
-            ? findProtectedLatestReadMessages(
-                  history.slice(
-                      0,
-                      history.findIndex((message) => message.info.id === invocation.messageId) + 1,
-                  ),
-                  config.protectedLatestReadPatterns,
-                  state,
-              )
-            : new Set<string>()
+        const protectedIds = new Set(
+            config.protectedLatestReadPatterns?.length
+                ? findProtectedLatestReadMessages(
+                      history.slice(
+                          0,
+                          history.findIndex((message) => message.info.id === invocation.messageId) +
+                              1,
+                      ),
+                      config.protectedLatestReadPatterns,
+                      state,
+                  )
+                : [],
+        )
+        for (const ref of invocation.excludedPinnedRefs) {
+            const id = state.messageIds.byRef.get(ref)
+            if (id) protectedIds.add(id)
+        }
 
         try {
             if (isRangeInput(invocation.input)) {
@@ -638,7 +654,7 @@ export function rebuildCompressionState(
                     invocation,
                     protectedTools,
                     protectedFilePatterns,
-                    latestReads,
+                    protectedIds,
                     gcConfig,
                     logger,
                 )
@@ -648,7 +664,7 @@ export function rebuildCompressionState(
                     invocation.input as CompressMessageToolArgs,
                     searchContext,
                     invocation,
-                    latestReads,
+                    protectedIds,
                     gcConfig,
                 )
             }

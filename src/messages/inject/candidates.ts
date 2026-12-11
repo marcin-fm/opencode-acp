@@ -3,7 +3,7 @@ import { countMessageCharacters } from "../../context-usage"
 import { isIgnoredUserMessage, isSyntheticMessage } from "../query"
 import type { SessionState, WithParts } from "../../state"
 import { computeProtectedRefs } from "./utils"
-import { messageContainsProtectedTool } from "../../compress/protected-content"
+import { isMessageProtected } from "../../compress/protected-content"
 import { findProtectedLatestReadMessages } from "../../compress/latest-read"
 import { buildSearchContext } from "../../compress/search"
 import {
@@ -268,15 +268,15 @@ function buildDrafts(
         const recentProtected = unit.sourceMessageIds.some((id) =>
             protectedRefs.has(state.messageIds.byRawId.get(id) ?? ""),
         )
-        const protectedToolOrFile = unit.messages.some((message) =>
-            messageContainsProtectedTool(
+        const protectedMessage = unit.messages.some((message) =>
+            isMessageProtected(
                 message,
                 config.compress.protectedTools,
                 config.protectedFilePatterns,
                 latestReads,
             ),
         )
-        if (recentProtected || protectedToolOrFile) {
+        if (recentProtected || protectedMessage) {
             if (residual.length > 0) {
                 const merged = mergeUnits(residual)
                 if (merged.retainedChars >= minChars) {
@@ -378,7 +378,7 @@ function validateDraft(
 
     if (
         source.some((message) =>
-            messageContainsProtectedTool(
+            isMessageProtected(
                 message,
                 config.compress.protectedTools,
                 config.protectedFilePatterns,

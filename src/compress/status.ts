@@ -29,6 +29,7 @@ import { filterUnseenHostInputs } from "./pipeline"
 import { armBestSmartPlan, clearSmartPlan, getVisibleMessageIds } from "./smart-plan"
 import { assignMessageRefs, repairNonMonotonicMessageRefs } from "../message-ids"
 import { saveSessionState } from "../state"
+import { isHiddenByCompression } from "../messages/query"
 
 const ACP_STATUS_TOOL_DESCRIPTION = `Show context status — overview includes compressible ranges (compression candidates when compress.candidates is enabled).
 
@@ -147,7 +148,6 @@ function collectVisibleMessages(
     rawMessages: WithParts[],
     ctx: StatusRenderContext,
 ): { messages: VisibleMessageInfo[]; summaryTokens: number; systemTokens: number } {
-    const pruneMap = ctx.state.prune.messages.byMessageId
     const byRawId = ctx.state.messageIds.byRawId
     const result: VisibleMessageInfo[] = []
     let summaryTokens = 0
@@ -167,8 +167,7 @@ function collectVisibleMessages(
 
     rawMessages.forEach((msg, idx) => {
         const msgId = (msg.info as any)?.id || ""
-        const entry = pruneMap.get(msgId)
-        if (entry && entry.activeBlockIds.length > 0) return
+        if (isHiddenByCompression(msg, ctx.state)) return
 
         const ref = byRawId.get(msgId)
         if (!ref) return
@@ -299,12 +298,7 @@ function renderOverview(
                 lines.push(...candidates)
             }
         } else {
-            const pruneMap = ctx.state.prune.messages.byMessageId
-            const visibleRaw = rawMessages.filter((msg) => {
-                const msgId = (msg.info as any)?.id || ""
-                const entry = pruneMap.get(msgId)
-                return !entry || entry.activeBlockIds.length === 0
-            })
+            const visibleRaw = rawMessages.filter((msg) => !isHiddenByCompression(msg, ctx.state))
             const protectedRefs = ctx.config?.compress
                 ? computeProtectedRefs(visibleRaw, ctx.state, ctx.config.compress)
                 : new Set<string>()
@@ -338,12 +332,7 @@ function renderOverview(
 }
 
 function renderUncompressedRanges(rawMessages: WithParts[], ctx: StatusRenderContext): string[] {
-    const pruneMap = ctx.state.prune.messages.byMessageId
-    const visibleMessages = rawMessages.filter((msg) => {
-        const msgId = (msg.info as any)?.id || ""
-        const entry = pruneMap.get(msgId)
-        return !entry || entry.activeBlockIds.length === 0
-    })
+    const visibleMessages = rawMessages.filter((msg) => !isHiddenByCompression(msg, ctx.state))
 
     const protectedRefs = ctx.config?.compress
         ? computeProtectedRefs(visibleMessages, ctx.state, ctx.config.compress)
@@ -387,10 +376,9 @@ function renderCompressionCandidates(rawMessages: WithParts[], ctx: StatusRender
 
     try {
         const plan = planCompressionCandidates(rawMessages, ctx.state, ctx.config)
-        const visibleMessages = rawMessages.filter((message) => {
-            const entry = ctx.state.prune.messages.byMessageId.get(message.info.id)
-            return !entry || entry.activeBlockIds.length === 0
-        })
+        const visibleMessages = rawMessages.filter(
+            (message) => !isHiddenByCompression(message, ctx.state),
+        )
         const protectedRefs = computeProtectedRefs(visibleMessages, ctx.state, ctx.config.compress)
         const contextRanges = buildCompressibleRanges(
             visibleMessages,
@@ -558,12 +546,7 @@ function renderCompressedDrilldown(
 }
 
 function buildVisibleWithSummaries(rawMessages: WithParts[], ctx: ToolContext): WithParts[] {
-    const pruneMap = ctx.state.prune.messages.byMessageId
-    const visible = rawMessages.filter((msg) => {
-        const msgId = (msg.info as any)?.id || ""
-        const entry = pruneMap.get(msgId)
-        return !entry || entry.activeBlockIds.length === 0
-    })
+    const visible = rawMessages.filter((msg) => !isHiddenByCompression(msg, ctx.state))
 
     const activeBlocks = Array.from(ctx.state.prune.messages.activeBlockIds)
         .map((id) => ctx.state.prune.messages.blocksById.get(id))
@@ -709,7 +692,7 @@ export function createAcpStatusToolV2(factoryCtx: ToolFactoryContext): V2ToolInf
             try {
                 rawMessages = filterUnseenHostInputs(
                     ctx.state,
-                    await fetchSessionMessages(ctx.client, toolCtx.sessionID),
+                    await fetchSessionMessages(ctx.client, toolCtx.sessionID, ctx.logger),
                 )
             } catch {
                 if (scope === "uncompressed") return { content: "(unable to fetch messages)" }
@@ -738,9 +721,8 @@ export function createAcpStatusToolV2(factoryCtx: ToolFactoryContext): V2ToolInf
             ) {
                 const lastModelView = getVisibleMessageIds(toolCtx.sessionID)
                 const visibleRaw = rawMessages.filter((message) => {
-                    const entry = effectiveCtx.state.prune.messages.byMessageId.get(message.info.id)
                     return (
-                        (!entry || entry.activeBlockIds.length === 0) &&
+                        !isHiddenByCompression(message, effectiveCtx.state) &&
                         (!lastModelView || lastModelView.has(message.info.id))
                     )
                 })

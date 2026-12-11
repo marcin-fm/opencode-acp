@@ -1,7 +1,7 @@
 import { SessionState, WithParts } from "../state"
 import type { PluginConfig } from "../config"
 import { Logger } from "../logger"
-import { messageContainsProtectedTool } from "../compress/protected-content"
+import { isMessageProtected } from "../compress/protected-content"
 import { findProtectedLatestReadMessages } from "../compress/latest-read"
 import {
     COMPACTED_TOOL_OUTPUT_PLACEHOLDER,
@@ -127,7 +127,7 @@ export function enforceContextBudget(
         if (mi === 0 && messages[mi].info.role === "user") continue
         const msg = messages[mi]
         if (
-            messageContainsProtectedTool(
+            isMessageProtected(
                 msg,
                 config.compress?.protectedTools ?? [],
                 config.protectedFilePatterns ?? [],
